@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Luma</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="frame" class="zone">
+    <div id="sky"><i></i><i></i></div>
+    <header id="bar">
+      <strong><span id="logo"></span>Luma</strong>
+      <nav id="tools"></nav>
+    </header>
+    <div id="stage"></div>
+    <section id="empty" hidden><h2>Meet your first companion</h2><p>Choose a VRM character to get started.</p><button class="primary" id="add">Import VRM</button></section>
+    <footer>
+      <div id="info"><button id="history" title="Conversation"></button><span id="state" role="status">Ready</span><button id="audio"></button></div>
+      <form id="dock">
+        <button type="button" id="listen"></button>
+        <input id="message" autocomplete="off" maxlength="4000" placeholder="Send a message" aria-label="Message">
+        <button type="submit" id="send"></button>
+      </form>
+      <article id="bubble" hidden><button id="dismiss"></button><div id="reply"></div></article>
+    </footer>
+  </main>
+  <aside id="drawer" class="zone" hidden><header><h2></h2><button id="back"></button></header><section id="content"></section></aside>
+  <div id="alert" class="zone" hidden role="alert"><span></span><button id="clear"></button></div>
+  <input type="file" hidden id="file" accept=".vrm">
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Luma for Windows
+
+Open Luma.exe once. The top bar drags the panel. Use X to quit. The mic starts off.
+
+* Click the mic and allow microphone access if prompted. Talk, then pause for about a second. The purple halo follows your input. Listening pauses while Luma answers, then resumes. Click the mic again to stop. The square stops spoken playback.
+* If your voice does not register, open Settings (sliders), choose the microphone and toggle listening off and on. The installed Whisper model is English. Transcription runs locally on the existing F5 bridge. The bridge uses temporary files. If F5 is slow, try Windows under Spoken replies. It needs a local Windows voice.
+* Use Companions (people icon) to show, hide or reorder characters and import self-contained VRM files. Click a name to adjust size, name, personality and walking. Click a plaque to choose who replies. Chat history is per character, per provider URL, for this session. Layout and character settings persist.
+* Footprints toggles desktop mode on the primary monitor. Drag characters by their body. Drag the toolbar to move the chat dock. Settings can reset positions. VRMs have animated steps. Hiyori moves across the screen with her Live2D motions, without a 3D walking gait.
+* Local defaults use Ollama at 127.0.0.1 port 11434, qwen3:8b with 18 GPU layers, F5 on 7860 and the local speech bridge on 8000. If those services are stopped, right-click Start local services.ps1 and run with PowerShell. It uses the existing installation on this PC. Services continue running after Luma closes.
+* Cloud mode sends typed or transcribed messages, recent conversation and character instructions to the configured HTTPS OpenAI-compatible service. Supply a base URL ending in /v1 where appropriate, model and key. Keys stay in memory for the session. Audio stays local.
+* Models live in %APPDATA%\studio.luma.companion\models. Sora is a local copy of AvatarSample_A from VRoid Project. Hiyori (Live2D) and Cubism Core load from this PC's AIRI installation. An AIRI update or uninstall can affect them. No character files, speech services or model weights are bundled in the source archive.
+* This is an unsigned development build. Windows WebView2 is required. To rebuild from extracted source with Node 22.12+, Rust and MSVC, run npm ci, npm run build and cargo build --release. The executable is in target\release. No dev server is required.

@@ -1,0 +1,1 @@
+{"productName":"Luma","version":"0.1.0","identifier":"studio.luma.companion","build":{"frontendDist":"dist"},"app":{"withGlobalTauri":true,"windows":[{"title":"Luma","transparent":true,"decorations":false,"shadow":false,"alwaysOnTop":true,"resizable":false,"visible":false}]}}
