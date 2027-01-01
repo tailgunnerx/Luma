@@ -1,11 +1,13 @@
+import {quietControls} from './idle.js'
 import {mount} from './avatar.js'
 import {createElement,ArrowDownLeft,Blend,Hand,Grip,ScanFace} from 'lucide'
 const {core:{invoke},event:{listen},window:{getCurrentWindow}}=window.__TAURI__
 const win=getCurrentWindow(),q=s=>document.querySelector(s)
 let actor,latest={},pulse=0,spoken=0
+const reveal=quietControls(document.body)
 function control(icon,label,fn){
  const b=document.createElement('button')
- b.title=label;b.setAttribute('aria-label',label);b.append(createElement(icon));b.onclick=fn;q('nav').append(b)
+ b.title=label;b.setAttribute('aria-label',label);b.append(createElement(icon));b.onclick=fn;q('nav').append(b);return b
 }
 function frame(close){
  q('#model').dataset.portrait=String(close)
@@ -16,9 +18,20 @@ control(ScanFace,'Portrait or full body',()=>{
  const close=!document.body.classList.contains('portrait');frame(close);localStorage.setItem('stage.portrait',String(close))
 })
 control(Hand,'Wave',()=>{actor?.wave();burst('hello')})
-control(Blend,'Toggle backdrop',()=>{document.body.classList.toggle('clear');localStorage.setItem('stage.clear',document.body.classList.contains('clear'))})
+const backdrop=control(Blend,'Transparent background',()=>{
+ localStorage.setItem('stage.clear',String(!document.body.classList.contains('clear')))
+ applyBackdrop()
+})
+function applyBackdrop(){
+ const clear=localStorage.getItem('stage.clear')==='true'
+ document.body.classList.toggle('clear',clear)
+ backdrop.title=clear?'Restore background':'Transparent background'
+ backdrop.setAttribute('aria-label',backdrop.title)
+ backdrop.setAttribute('aria-pressed',String(clear))
+ reveal()
+}
 control(ArrowDownLeft,'Return to Luma',()=>invoke('pop_close'))
-document.body.classList.toggle('clear',localStorage.getItem('stage.clear')==='true')
+applyBackdrop()
 q('#resize').append(createElement(Grip))
 q('#resize').onpointerdown=()=>win.startResizeDragging('SouthEast')
 for(const part of [q('main'),q('footer')])part.onpointerdown=e=>{if(e.button===0)win.startDragging()}

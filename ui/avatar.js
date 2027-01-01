@@ -1,9 +1,46 @@
+import {idleMotion} from './idle.js'
+import {VRMAnimationLoaderPlugin,createVRMAnimationHumanoidTracks} from '@pixiv/three-vrm-animation'
 import {gaze} from './portrait.js'
 import {expression} from './emotion.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {VRMLoaderPlugin,VRMUtils} from '@pixiv/three-vrm'
 const invoke=(...a)=>window.__TAURI__.core.invoke(...a)
+let airiLoop
+async function loadLoop(){
+ const data=await invoke('airi_asset',{core:false,idle:true})
+ const manager=new T.LoadingManager()
+ manager.setURLModifier(()=>{throw Error('Unexpected external resource in motion')})
+ const loader=new GLTFLoader(manager)
+ loader.register(parser=>new VRMAnimationLoaderPlugin(parser))
+ const clip=(await loader.parseAsync(data,'')).userData.vrmAnimations?.[0]
+ if(!clip?.duration)throw Error('Missing idle track')
+ return clip
+}
+async function retarget(vrm){
+ // Sample in normalized bone space. Use relative hip travel to preserve foot placement.
+ const clip=await (airiLoop??=loadLoop())
+ const {rotation,translation}=createVRMAnimationHumanoidTracks(clip,vrm.humanoid,vrm.meta.metaVersion)
+ const layers=[]
+ for(const [name,track] of rotation){
+  const node=vrm.humanoid.getNormalizedBoneNode(name)
+  if(node)layers.push({node,sample:track.createInterpolant(),initial:node.quaternion.clone(),weight:/head|neck|spine/i.test(name)?.38:1})
+ }
+ const hips=vrm.humanoid.getNormalizedBoneNode('hips')
+ const base=hips.position.clone(),hipTrack=translation.get('hips')?.createInterpolant()
+ const origin=hipTrack?new T.Vector3().fromArray(hipTrack.evaluate(0)):null
+ const q=new T.Quaternion(),delta=new T.Vector3()
+ let mix=0
+ return {
+  reset(){for(const l of layers)l.node.quaternion.copy(l.initial);hips.position.copy(base)},
+  apply(t,dt,weight){
+   mix+=(weight-mix)*(1-Math.exp(-dt*7))
+   const time=t%clip.duration
+   for(const l of layers)l.node.quaternion.slerp(q.fromArray(l.sample.evaluate(time)),mix*l.weight)
+   if(hipTrack)hips.position.addScaledVector(delta.fromArray(hipTrack.evaluate(time)).sub(origin),mix)
+  }
+ }
+}
 export async function mount(box,id){
  if(id.endsWith('.live2d'))return (await import('./live.js')).display(box)
  const data=await invoke('model_data',{id})
@@ -35,9 +72,12 @@ export async function mount(box,id){
  const observer=new ResizeObserver(size);observer.observe(box);size()
  const bone=n=>vrm.humanoid.getNormalizedBoneNode(n)
  const pose=(n,x,y,z)=>bone(n)?.rotation.set(x,y,vrm.meta.metaVersion==="0"?-z:z)
- const face=expression()
+ const face=expression(),idle=idleMotion(),reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ let loop=null
+ try{loop=await retarget(vrm);box.dataset.motionSource='AIRI VRMA'}catch{box.dataset.motionSource='Local'}
+
  const state={walking:false,held:false,direction:1,talking:0}
- let zoom=0
+ let zoom=0,framing=0
  let last=0,frame,wave=-5000,t=0,walk=0,hold=0
  function tick(now){
   frame=requestAnimationFrame(tick)
@@ -50,10 +90,14 @@ export async function mount(box,id){
   const m=face.frame(now),cursor=eye.read(now)
   const close=box.dataset.portrait==='true'
   zoom+=((close?1:0)-zoom)*Math.min(1,dt*7)
-  const fit=Math.min(3.35,Math.max(1,box.clientWidth/Math.max(1,box.clientHeight)*5.3))
+  framing+=((box.closest('.clear')?1:0)-framing)*Math.min(1,dt*7)
+  const fit=Math.min(3.35-framing*1.15,Math.max(1,box.clientWidth/Math.max(1,box.clientHeight)*(5.3-framing*1.25)))
   cam.zoom=1+(fit-1)*zoom
   cam.position.y=bounds.min.y+height*(.515+(.485-.48/fit)*zoom)
   cam.updateProjectionMatrix()
+  state.reduced=reduced.matches
+  const rest=idle.read(now,state)
+  loop?.reset()
   const stride=sin(t*6)*walk,breath=sin(t*2.25)
   root.rotation.y+=(walk*state.direction*1.13-root.rotation.y)*dt*7
   root.position.y=height*(.009*abs(stride)+.019*greet+.003*breath+.026*m.jump)
@@ -67,9 +111,19 @@ export async function mount(box,id){
    pose(side+'UpperLeg',-s*.36*stride-.12*walk+hold*s*.18*sin(t*7),0,s*.025)
    pose(side+'LowerLeg',max(0,-s*cos(t*6))*.46*walk+hold*.36,0,0)
   }
+  loop?.apply(t,dt,reduced.matches?0:(1-walk)*(1-hold)*(1-greet))
+  const head=bone('head'),spine=bone('spine')
+  if(head){head.rotation.y+=rest.yaw;head.rotation.x+=rest.pitch;head.rotation.z+=rest.roll}
+  if(spine){spine.rotation.z+=rest.bend;spine.rotation.x-=rest.lift*.08}
+  for(const [side,s] of [['left',1],['right',-1]]){
+   const arm=bone(side+'UpperArm'),fore=bone(side+'LowerArm')
+   const sign=vrm.meta.metaVersion==='0'?-s:s
+   if(arm)arm.rotation.z+=sign*rest.lift*.57
+   if(fore)fore.rotation.z+=sign*rest.lift*.42
+  }
   const exp=vrm.expressionManager
-  exp?.setValue('blink',max(0,1-abs(t%4.1-3.5)*10))
-  exp?.setValue('happy',Math.min(.82,.06+.52*greet+.65*m.smile))
+  exp?.setValue('blink',max(rest.lids,1-abs(t%4.1-3.5)*10))
+  exp?.setValue('happy',Math.min(.82,.06+.52*greet+.65*m.smile+rest.smile))
   exp?.setValue('sad',.74*m.sad)
   exp?.setValue('angry',.48*m.angry)
   exp?.setValue('surprised',.72*m.surprise)
@@ -78,7 +132,7 @@ export async function mount(box,id){
   vrm.update(dt);renderer.render(scene,cam)
  }
  frame=requestAnimationFrame(tick)
- return {react(m){face.react(m);if(m==="hello")wave=performance.now()},set:s=>Object.assign(state,s),wave(){wave=performance.now()},dispose(){
+ return {react(m){idle.pause(performance.now(),3100);face.react(m);if(m==="hello")wave=performance.now()},set:s=>Object.assign(state,s),wave(){wave=performance.now();idle.pause(wave)},dispose(){
   cancelAnimationFrame(frame);eye.dispose();observer.disconnect();VRMUtils.deepDispose(vrm.scene);renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove()
  }}
 }

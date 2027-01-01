@@ -1,4 +1,5 @@
-import {createElement, Sparkles, UsersRound, Settings2, X, Mic, MicOff, ArrowUp, PanelTop, Footprints, Eye, EyeOff, ChevronUp, ChevronDown, Plus, MessageCircle, Volume2, VolumeX, Square, RotateCcw, ArrowUpRight, Check, ArrowRight, ArrowLeft, WandSparkles, AudioLines, RefreshCw, ShieldCheck, Plug, Trash2, Minimize2, Heart, FolderOpen, FileBox, Bot, ScanFace, PersonStanding, Grip} from 'lucide'
+import {quietControls} from './idle.js'
+import {createElement, Sparkles, UsersRound, Settings2, X, Mic, MicOff, ArrowUp, PanelTop, Footprints, Eye, EyeOff, ChevronUp, ChevronDown, Plus, MessageCircle, Volume2, VolumeX, Square, RotateCcw, ArrowUpRight, Check, ArrowRight, ArrowLeft, WandSparkles, AudioLines, RefreshCw, ShieldCheck, Plug, Trash2, Minimize2, Heart, FolderOpen, FileBox, Bot, ScanFace, PersonStanding, Grip, Blend} from 'lucide'
 import {portrait} from './portrait.js'
 import {emotion} from './emotion.js'
 import {mount} from './avatar.js'
@@ -76,7 +77,7 @@ function updatePopup(now){
   lastUpdate=now
   const c=cfg.list.find(c=>c.id===popped)
   if(!c)return
-  const state={name:c.name,talking:pending===c?mouth:0,thinking:pending===c&&!speaking,listening:live&&!pending&&selected()===c,emotion:mood,pulse}
+  const state={idle:cfg.idle||'varied',speaking:pending===c&&speaking,name:c.name,talking:pending===c?mouth:0,thinking:pending===c&&!speaking,listening:live&&!pending&&selected()===c,emotion:mood,pulse}
   const payload=JSON.stringify(state)
   if(payload!==lastPayload){
     lastPayload=payload
@@ -132,13 +133,19 @@ const mode=action(Footprints,'Desktop mode',()=>{
   closePage()
   sync()
 })
+const reveal=quietControls(frame)
+const backdrop=action(Blend,'Transparent background',()=>{
+ cfg.clearPortrait=!cfg.clearPortrait
+ sync()
+ reveal()
+})
 const framing=action(ScanFace,'Portrait view',()=>{
   cfg.portrait=!cfg.portrait
   sync()
 })
 $('tools').append(
   action(UsersRound,'Companions',()=>openPage('Companions')),
-  framing,mode,popButton,
+  framing,backdrop,mode,popButton,
   action(Settings2,'Settings',()=>openPage('Settings')),
   action(X,'Hide in system tray',()=>invoke('visibility',{visible:false}).catch(error))
 )
@@ -170,6 +177,10 @@ function controls(){
   icon(framing,cfg.portrait?PersonStanding:ScanFace,cfg.portrait?'Full body view':'Portrait view')
   framing.setAttribute('aria-pressed',String(!!cfg.portrait))
   framing.classList.toggle('engaged',!!cfg.portrait&&!cfg.free)
+  backdrop.hidden=!cfg.portrait||cfg.free||!onStage().length
+  icon(backdrop,Blend,cfg.clearPortrait?'Restore background':'Transparent background')
+  backdrop.setAttribute('aria-pressed',String(!!cfg.clearPortrait))
+  backdrop.classList.toggle('engaged',!!cfg.clearPortrait)
   framing.disabled=!!cfg.free||!onStage().length
   icon(popButton,popped?Minimize2:ArrowUpRight,popped?'Return pop-out to panel':'Pop out')
   popButton.classList.toggle('engaged',!!popped)
@@ -359,6 +370,11 @@ function layout(){
   frame.style.left=clamp(panel.x??(innerWidth-w)/2,innerWidth-w-6,6)+'px'
   frame.style.top=clamp(panel.y??(innerHeight-h)/2,innerHeight-h-6,6)+'px'
   frame.classList.toggle('portraitMode',!!cfg.portrait&&!cfg.free&&list.length>0)
+  const clear=!!cfg.clearPortrait&&frame.classList.contains('portraitMode')
+  if(clear!==frame.classList.contains('clear')){
+    frame.classList.toggle('clear',clear)
+    reveal()
+  }
   const stageHeight=Math.max(100,stage.clientHeight-38)
   const colWidth=(w-28)/count
   list.forEach((c,i)=>{
@@ -491,12 +507,13 @@ function tick(now){
       if(c.x<0||c.x>innerWidth-a.width)a.direction*=-1
       place(c,a)
     }
-    a.actor?.set({listening:live&&!pending&&c===selected(),walking,direction:a.direction,held:drag?.c===c&&!!drag.moved,talking:c===pending?mouth:0,thinking:c===pending&&!speaking})
+    a.actor?.set({idle:cfg.idle||'varied',speaking:pending===c&&speaking,listening:live&&!pending&&c===selected(),walking,direction:a.direction,held:drag?.c===c&&!!drag.moved,talking:c===pending?mouth:0,thinking:c===pending&&!speaking})
   }
 }
 let lastZones=''
 function zones(){
-  const rects=drag?[[0,0,innerWidth,innerHeight]]:[...document.querySelectorAll('.zone:not([hidden]),.free .actor,#bubble:not([hidden])')].map(n=>{
+  const transparent=frame.classList.contains('clear')&&frame.classList.contains('resting')&&!frame.querySelector(':focus-visible,#message:focus')&&document.body.dataset.state==='idle'
+  const rects=drag?[[0,0,innerWidth,innerHeight]]:[...document.querySelectorAll(transparent?'.zone:not(#frame):not([hidden]),#stage .model':'.zone:not([hidden]),.free .actor,#bubble:not([hidden])')].map(n=>{
     const {left,top,right,bottom}=n.getBoundingClientRect()
     return [Math.floor(left),Math.floor(top),Math.ceil(right),Math.ceil(bottom)]
   })
@@ -1104,6 +1121,11 @@ function soundSettings(){
   content.append(row,el('small','','Listening starts hands-free chat. Speak in English, then pause. Whisper transcribes locally. Changing devices stops listening.'))
 }
 function generalSettings(){
+  field('Idle motion',cfg.idle||'varied',value=>cfg.idle=value,'select',[['original','Original motions'],['varied','Varied · relaxed'],['lively','Varied · lively']])
+  field('Portrait background',cfg.clearPortrait?'clear':'sky',value=>{
+    cfg.clearPortrait=value==='clear';sync()
+  },'select',[['sky','Pastel sky'],['clear','Transparent']])
+  content.append(el('small','','Move the pointer over a transparent portrait to reveal its controls. The pop-out has its own background toggle.'))
   field('Local check-ins',String(cfg.checkIn||0),value=>{cfg.checkIn=Number(value);lastActivity=Date.now()},'select',[['0','Off'],['15','After 15 minutes'],['30','After 30 minutes'],['60','After an hour']])
   content.append(el('small','','When Luma is idle with the mic off, Ollama can send a quiet text check-in. Dismiss it before the next one.'))
 

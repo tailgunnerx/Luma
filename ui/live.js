@@ -1,3 +1,4 @@
+import {idleMotion,shuffleBag} from './idle.js'
 import {gaze,remember} from './portrait.js'
 import {expression} from './emotion.js'
 import * as PIXI from 'pixi.js'
@@ -27,11 +28,20 @@ export async function display(box){
   files.push(file)
  }
  const model=await Model.from(files,{autoInteract:false})
+ const motions=model.internalModel.motionManager
+ const list=motions.definitions?.Idle||[]
+ if(list.length>1){
+  const original=motions.startRandomMotion.bind(motions)
+  const pick=shuffleBag(list.map((_,i)=>i))
+  motions.startRandomMotion=(group,priority)=>group==='Idle'?motions.startMotion(group,pick(),priority):original(group,priority)
+ }
+ box.dataset.motionSource='Live2D '+list.length
+ const idle=idleMotion(),reduced=matchMedia('(prefers-reduced-motion: reduce)')
  const app=new PIXI.Application({backgroundAlpha:0,antialias:true,resolution:Math.min(devicePixelRatio,1.6)})
  app.ticker.maxFPS=30
  box.append(app.view);app.stage.addChild(model);model.anchor.set(.5,.5)
  const w=model.width,h=model.height,eye=gaze(box)
- let zoom=0,base=1,width=0,height=0
+ let framing=0,zoom=0,base=1,width=0,height=0
  function size(){
   const x=box.clientWidth,y=box.clientHeight;if(!x||!y)return
   width=x;height=y;app.renderer.resize(x,y);base=Math.min(x/w*1.4,y/h*1.045);model.position.set(x/2,y/2-10);model.scale.set(base)
@@ -42,7 +52,8 @@ export async function display(box){
  function frame(){
   const target=box.dataset.portrait==='true'?1:0
   zoom+=(target-zoom)*.18
-  const ratio=Math.min(3.5,Math.max(1,width/Math.max(1,height)*5.3))
+  framing+=((box.closest('.clear')?1:0)-framing)*.16
+  const ratio=Math.min(3.5-framing*1.33,Math.max(1,width/Math.max(1,height)*(5.3-framing*1.4)))
   const scale=base*(1+(ratio-1)*zoom)
   model.scale.set(scale)
   model.position.set(width/2,height/2-10+(scale-base)*h*.445)
@@ -63,6 +74,23 @@ export async function display(box){
  const add=(id,v)=>core.addParameterValueById(id,v)
  model.internalModel.on('beforeModelUpdate',()=>{
   const now=performance.now(),m=face.frame(now),cursor=eye.read(now)
+  state.reduced=reduced.matches
+  const rest=idle.read(now,state)
+  add('ParamAngleX',rest.yaw*55)
+  add('ParamAngleY',-rest.pitch*52)
+  add('ParamAngleZ',rest.roll*55)
+  add('ParamBodyAngleZ',rest.bend*56)
+  add('ParamBodyAngleX',rest.yaw*15)
+  add('ParamEyeBallX',rest.eyes)
+  add('ParamShoulder',rest.lift*.65)
+  add('ParamBodyAngleY',rest.lift*5)
+  add('ParamAngleY',rest.lift*6)
+  add('ParamMouthForm',rest.smile)
+  add('ParamCheek',rest.smile*.62)
+  for(const side of ['L','R']){
+   add('ParamEye'+side+'Open',-rest.lids)
+   add('ParamEye'+side+'Smile',rest.smile)
+  }
   talk+=((state.talking||0)-talk)*.57
   lean+=((state.listening?1:0)-lean)*.12
   look+=((state.thinking?1:0)-look)*.09
@@ -83,7 +111,7 @@ export async function display(box){
   }
  })
  function react(m){
-  face.react(m)
+  idle.pause(performance.now(),3100);face.react(m)
   const group=({hello:'Tap',excited:'FlickUp',surprised:'Flick',love:'Tap@Body'})[m]
   if(group&&model.internalModel.motionManager.definitions?.[group])model.motion(group,undefined,3)
  }

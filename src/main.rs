@@ -285,7 +285,7 @@ fn airi_path() -> PathBuf {
         .join("Programs/airi/resources/app.asar")
 }
 #[tauri::command]
-async fn airi_asset(core: bool) -> ResultS<Response> {
+async fn airi_asset(core: bool, idle: Option<bool>) -> ResultS<Response> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = fs::File::open(airi_path()).map_err(err)?;
     let mut hdr = [0u8; 16];
@@ -296,7 +296,9 @@ async fn airi_asset(core: bool) -> ResultS<Response> {
     let j: Value = serde_json::from_slice(&data).map_err(err)?;
     let assets =
         &j["files"]["out"]["files"]["bundle"]["files"]["renderer"]["files"]["assets"]["files"];
-    let a = if core {
+    let a = if idle.unwrap_or(false) {
+        &assets["vrm"]["files"]["animations"]["files"]["idle_loop.vrma"]
+    } else if core {
         &assets["js"]["files"]["CubismSdkForWeb-5-r.3"]["files"]["Core"]["files"]
             ["live2dcubismcore.min.js"]
     } else {

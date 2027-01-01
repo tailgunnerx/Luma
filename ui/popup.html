@@ -37,6 +37,11 @@ body.busy #dot{background:var(--accent);box-shadow:0 0 0 5px #7850dc2a;animation
 .portrait .star:nth-child(3n){filter:blur(3px);font-size:36px!important}
 .portrait #model{filter:drop-shadow(0 0 14px #ffe5f6)}
 .clear #light{display:none}
+body.clear.portrait main{inset:0;border:none;border-radius:0}
+body.clear.portrait #model{filter:drop-shadow(0 0 5px #8afcff48)}
+body.clear :is(nav,footer,#resize){transition:opacity .28s}
+body.clear.resting :is(nav,footer,#resize):not(:focus-visible):not(:has(:focus-visible)){opacity:0;pointer-events:none}
+nav button[aria-pressed=true]{background:#7146d8;color:white}
 </style></head><body>
 <main><i></i><i></i><div id="light"></div><div id="model"></div></main>
 <div id="notice">Loading…</div>

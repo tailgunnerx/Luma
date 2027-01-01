@@ -239,3 +239,18 @@ small,p{font-size:13px;color:#685879;line-height:1.45}
 #frame .plate{position:relative;z-index:4}
 #drawer #content .stepActions{scroll-margin:0}
 @media(max-height:720px){#drawer{padding:14px;gap:8px}#drawer #content{gap:10px}}
+#frame.clear{background:none;border-color:transparent;box-shadow:none}
+#frame.clear #sky,#frame.clear .orbit{display:none}
+#frame.clear #bar,#frame.clear #info,#frame.clear #dock{background:#fffaf9f7;box-shadow:0 3px 13px #20153632;border-radius:22px}
+#frame.clear #bar{padding-left:6px}
+#frame.clear #info{margin-inline:0;padding:0 5px}
+#frame.clear .model[data-portrait=true]{mask-image:none;filter:drop-shadow(0 0 4px #79f4ff52)}
+#frame.clear :is(#bar,#info,#dock,.plate,.sizeGrip,#bubble){transition:opacity .26s ease}
+body[data-state=idle] #frame.clear.resting:not(:has(:focus-visible,#message:focus)) :is(#bar,#info,#dock,.plate,.sizeGrip){opacity:0;pointer-events:none}
+body[data-state=idle] #frame.clear.resting #bubble{opacity:0;pointer-events:none}
+#frame.clear #bubble{background:#fffaf9fa}
+#frame.portraitMode #tools{gap:0}
+#frame.portraitMode #tools button{width:29px;min-width:27px}
+#frame.portraitMode #bar strong{font-size:16px;letter-spacing:-.5px}
+#frame.portraitMode #bar strong #logo{display:none}
+#frame.portraitMode #bar{gap:2px}
