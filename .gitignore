@@ -28,6 +28,8 @@ target/
 *.ico
 !icons/icon.ico
 !icons/icon.png
+!docs/images/companions.png
+!docs/images/conversation.png
 screenshots/
 avatars/
 models/
