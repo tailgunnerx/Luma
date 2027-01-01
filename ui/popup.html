@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Luma • Stage</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font:15px "Segoe UI",sans-serif;color:#39274d;user-select:none;--accent:#7452df}
+main{position:fixed;inset:5px;border:1px solid #fff9;border-radius:45% 45% 32px 32px / 29% 29% 32px 32px;background:radial-gradient(ellipse at 50% 78%,#fff7cf,transparent 52%),linear-gradient(154deg,#c1b3fd 0%,#f2e6ff 40%,#ffdbc8 83%,#fff8f3);overflow:hidden;cursor:grab}
+main:active{cursor:grabbing}
+body.clear main{background:none;border-color:transparent}
+#model{position:absolute;inset:5% 3% 8%;pointer-events:none;filter:drop-shadow(0 6px 6px #56305b20)}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#light{position:absolute;bottom:9%;width:66%;left:17%;height:4%;border:1px solid #ffffffe0;border-radius:50%;background:radial-gradient(ellipse,#66366c63,transparent 65%);box-shadow:0 0 18px white}
+i{position:absolute;inset:18% 6%;border:1px solid #fffc;transform:rotate(22deg);border-radius:50%;animation:turn 18s infinite alternate ease-in-out}
+i+i{animation-delay:-14s}
+.clear i,.clear .star{display:none}
+.star{position:absolute;color:white;animation:blink 3s ease infinite;pointer-events:none}
+@keyframes turn{to{transform:rotate(-31deg)}}
+@keyframes blink{50%{opacity:.2;transform:scale(.48) rotate(36deg)}}
+nav,footer{position:fixed;display:flex;align-items:center;gap:5px;background:#fffaffec;border:1px solid white;border-radius:28px;padding:4px;box-shadow:0 3px 16px #4a227429}
+nav{right:12px;top:14px;opacity:.3;transition:opacity .2s}
+body:hover nav,nav:focus-within{opacity:1}
+button{display:grid;place-items:center;cursor:pointer;border:none;background:transparent;color:inherit;width:34px;height:34px;border-radius:50%}
+button:hover{background:#e9e0ff;color:var(--accent)}
+svg{width:18px;height:18px;stroke-width:1.8}
+footer{bottom:14px;left:50%;transform:translateX(-50%);padding:9px 18px;gap:9px;white-space:nowrap;max-width:85%;cursor:grab}
+#name{overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#dot{width:9px;height:9px;border-radius:50%;background:#28b990;flex:none}
+#status{font-size:12px;color:#735d80}
+body.busy #dot{background:var(--accent);box-shadow:0 0 0 5px #7850dc2a;animation:blink .8s infinite}
+#resize{position:fixed;right:10px;bottom:10px;cursor:nwse-resize;color:#674695;background:#fffb}
+#notice{position:fixed;top:43%;left:8%;right:8%;text-align:center;pointer-events:none}
+.fx{position:absolute;font-size:25px;text-shadow:0 0 9px white;color:#f65b97;pointer-events:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.portrait #model{inset:0}
+.portrait main{border-radius:38px}
+.portrait #light{inset:10% 5%;width:auto;height:auto;background:radial-gradient(ellipse,#fff9e3 10%,#fff8 50%,transparent 72%);filter:blur(8px)}
+.portrait i{border:2px solid #fff9;box-shadow:0 0 20px #fff8}
+.portrait .star:nth-child(3n){filter:blur(3px);font-size:36px!important}
+.portrait #model{filter:drop-shadow(0 0 14px #ffe5f6)}
+.clear #light{display:none}
+</style></head><body>
+<main><i></i><i></i><div id="light"></div><div id="model"></div></main>
+<div id="notice">Loading…</div>
+<nav></nav><footer><span id="dot"></span><span id="name"></span><span id="status"></span></footer>
+<button id="resize" title="Drag to resize"></button>
+<script type="module" src="./popup.js"></script></body></html>

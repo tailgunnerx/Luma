@@ -33,3 +33,6 @@ avatars/
 models/
 characters/
 voices/
+
+__pycache__/
+*.pyc

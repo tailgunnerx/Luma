@@ -1,3 +1,5 @@
+import {gaze,remember} from './portrait.js'
+import {expression} from './emotion.js'
 import * as PIXI from 'pixi.js'
 import {unzipSync} from 'fflate'
 const asset=core=>window.__TAURI__.core.invoke('airi_asset',{core})
@@ -28,14 +30,62 @@ export async function display(box){
  const app=new PIXI.Application({backgroundAlpha:0,antialias:true,resolution:Math.min(devicePixelRatio,1.6)})
  app.ticker.maxFPS=30
  box.append(app.view);app.stage.addChild(model);model.anchor.set(.5,.5)
- const w=model.width,h=model.height
+ const w=model.width,h=model.height,eye=gaze(box)
+ let zoom=0,base=1,width=0,height=0
  function size(){
   const x=box.clientWidth,y=box.clientHeight;if(!x||!y)return
-  app.renderer.resize(x,y);model.position.set(x/2,y/2-6);model.scale.set(Math.min(x/w*1.4,y/h*1.06))
+  width=x;height=y;app.renderer.resize(x,y);base=Math.min(x/w*1.4,y/h*1.045);model.position.set(x/2,y/2-10);model.scale.set(base)
  }
  const observer=new ResizeObserver(size);observer.observe(box);size()
- let mouth=0
- model.internalModel.on('beforeModelUpdate',()=>{if(mouth)model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY',mouth)})
- return {set(state){mouth=state.talking||0},wave(){model.motion('Idle',undefined,3)},dispose(){observer.disconnect();app.destroy(true,{children:true,texture:true,baseTexture:true})}}
+ const face=expression(),state={}
+ let thumb=false
+ function frame(){
+  const target=box.dataset.portrait==='true'?1:0
+  zoom+=(target-zoom)*.18
+  const ratio=Math.min(3.5,Math.max(1,width/Math.max(1,height)*5.3))
+  const scale=base*(1+(ratio-1)*zoom)
+  model.scale.set(scale)
+  model.position.set(width/2,height/2-10+(scale-base)*h*.445)
+  if(!thumb&&width&&height&&app.view.width){
+   thumb=true
+   try{
+    const bitmap=app.renderer.extract.canvas(model)
+    const tile=document.createElement('canvas');tile.width=tile.height=128
+    const d=bitmap.height*.25
+    tile.getContext('2d').drawImage(bitmap,(bitmap.width-d)/2,bitmap.height*.02,d,d,0,0,128,128)
+    remember('00-Hiyori.live2d',tile.toDataURL())
+   }catch{}
+  }
+ }
+ app.ticker.add(frame)
+ let talk=0,lean=0,look=0
+ const core=model.internalModel.coreModel
+ const add=(id,v)=>core.addParameterValueById(id,v)
+ model.internalModel.on('beforeModelUpdate',()=>{
+  const now=performance.now(),m=face.frame(now),cursor=eye.read(now)
+  talk+=((state.talking||0)-talk)*.57
+  lean+=((state.listening?1:0)-lean)*.12
+  look+=((state.thinking?1:0)-look)*.09
+  if(talk>.01)core.setParameterValueById('ParamMouthOpenY',Math.min(1,talk*1.25))
+  add('ParamAngleX',look*12+lean*4+cursor.x*13)
+  add('ParamAngleY',6*m.nod+7*look-cursor.y*8-11*m.sad+3*talk-4*lean)
+  add('ParamAngleZ',12*m.tilt+lean*6-7*look)
+  add('ParamBodyAngleZ',m.tilt*4+Math.sin(now*.006)*talk*3)
+  add('ParamBodyAngleY',m.nod*4-lean*3)
+  add('ParamMouthForm',m.smile*.94-m.sad*.75-m.angry*.5)
+  add('ParamCheek',m.smile*.6)
+  add('ParamMouthOpenY',m.surprise*.4)
+  add('ParamEyeBallY',look*.42-cursor.y*.43);add('ParamEyeBallX',cursor.x*.56)
+  for(const side of ['L','R']){
+   add('ParamEye'+side+'Smile',m.smile)
+   add('ParamBrow'+side+'Y',.6*m.surprise-.24*m.sad-.4*m.angry)
+   add('ParamBrow'+side+'Angle',.53*m.angry-.58*m.sad)
+  }
+ })
+ function react(m){
+  face.react(m)
+  const group=({hello:'Tap',excited:'FlickUp',surprised:'Flick',love:'Tap@Body'})[m]
+  if(group&&model.internalModel.motionManager.definitions?.[group])model.motion(group,undefined,3)
+ }
+ return {set(s){Object.assign(state,s)},react,wave(){react('hello')},dispose(){eye.dispose();observer.disconnect();app.ticker.remove(frame);app.destroy(true,{children:true,texture:true,baseTexture:true})}}
 }
-

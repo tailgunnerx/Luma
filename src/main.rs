@@ -1,4 +1,9 @@
 #![windows_subsystem = "windows"]
+mod audio;
+mod files;
+mod local;
+mod stage;
+mod tray;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
@@ -28,38 +33,19 @@ fn avatars(app: AppHandle) -> ResultS<Vec<Value>> {
     if airi_path().exists() {
         names.insert(0, "00-Hiyori.live2d".into())
     }
+    let dir = folder(&app)?;
     Ok(names
         .iter()
         .map(|s| {
             if s.ends_with(".live2d") {
-                json!({"id":s,"name":"Hiyori"})
+                json!({"id":s,"name":"Hiyori","path":airi_path()})
             } else {
-                entry(s)
+                let mut value = entry(s);
+                value["path"] = json!(dir.join(s));
+                value
             }
         })
         .collect())
-}
-#[tauri::command]
-async fn import_avatar(app: AppHandle, name: String, bytes: String) -> ResultS<Value> {
-    let data = base64::engine::general_purpose::STANDARD
-        .decode(bytes.rsplit(',').next().unwrap())
-        .map_err(err)?;
-    if !data.starts_with(b"glTF") || data.len() > 150_000_000 {
-        return Err("Choose a VRM under 150 MB".into());
-    }
-    let clean: String = name
-        .trim_end_matches(".vrm")
-        .chars()
-        .filter(|c| c.is_alphanumeric() || " _-".contains(*c))
-        .take(48)
-        .collect();
-    let id = format!(
-        "{}-{}.vrm",
-        std::time::UNIX_EPOCH.elapsed().unwrap().as_millis(),
-        clean
-    );
-    fs::write(folder(&app)?.join(&id), data).map_err(err)?;
-    Ok(entry(&id))
 }
 #[tauri::command]
 async fn model_data(app: AppHandle, id: String) -> ResultS<Response> {
@@ -110,6 +96,13 @@ async fn chat(
     {
         return Err("Use localhost for Ollama or HTTPS for cloud".into());
     }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("Use a base URL without credentials, query parameters or a fragment.".into());
+    }
     let mut body = json!({"model":model,"messages":messages,"stream":false});
     let request = if local {
         if model.starts_with("qwen3") {
@@ -123,9 +116,24 @@ async fn chat(
     } else {
         http()?
             .post(format!("{root}/chat/completions"))
-            .bearer_auth(key)
+            .bearer_auth(local::resolve(root, key)?)
     };
-    let out: Value = send(request.json(&body)).await?.json().await.map_err(err)?;
+    let result = request
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| err(e.without_url()))?;
+    let status = result.status();
+    if !status.is_success() {
+        let hint = match status.as_u16() {
+            401 | 403 => "Check the API key and account access.",
+            404 => "Check the base URL and model ID.",
+            429 => "Rate limit or quota reached.",
+            _ => "Check the model and provider settings.",
+        };
+        return Err(format!("{status} • {hint}"));
+    }
+    let out: Value = result.json().await.map_err(err)?;
     out.pointer(if local {
         "/message/content"
     } else {
@@ -138,16 +146,30 @@ async fn chat(
 }
 #[tauri::command]
 async fn speech(text: String, voice: String) -> ResultS<Response> {
+    if matches!(
+        voice.as_str(),
+        "@amy" | "@lessac" | "@jenny" | "@af_heart" | "@af_bella" | "@bf_emma"
+    ) {
+        return tauri::async_runtime::spawn_blocking(move || local::piper(&voice[1..], &text))
+            .await
+            .map_err(err)?;
+    }
+    if voice == "@windows" {
+        return zira(&text);
+    }
     if !voice
         .chars()
         .all(|c| c.is_alphanumeric() || " _-".contains(c))
     {
         return Err("Invalid voice name".into());
     }
+    if voice != "default" && !files::f5_voices().contains(&voice) {
+        return Err("That F5 voice is missing. Select a listed reference.".into());
+    }
     let r = send(
         http()?
             .post("http://127.0.0.1:8000/v1/audio/speech")
-            .json(&json!({"input":text,"voice":voice,"model":"f5-tts","response_format":"wav"})),
+            .json(&json!({"input":format!("{} ...",text.trim()),"voice":voice,"model":"f5-tts","response_format":"wav","speed":0.93})),
     )
     .await?;
     Ok(Response::new(r.bytes().await.map_err(err)?.to_vec()))
@@ -185,10 +207,25 @@ fn quit(app: AppHandle) {
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            tray::visibility,
             avatars,
-            import_avatar,
+            files::pick_avatar,
+            files::pick_gguf,
+            files::import_gguf,
+            files::ollama_models,
+            files::f5_voices,
+            files::pick_reference,
+            files::save_reference,
             model_data,
             airi_asset,
+            stage::pop_open,
+            stage::pop_close,
+            stage::pop_initial,
+            stage::pop_state,
+            audio::play_pcm,
+            audio::silence,
+            local::probe,
+            local::services,
             speech,
             listen,
             chat,
@@ -196,11 +233,24 @@ fn main() {
             quit
         ])
         .setup(|app| {
+            tray::setup(app)?;
             let w = app.get_webview_window("main").unwrap();
             let m = w.primary_monitor()?.unwrap();
             let area = m.work_area();
             w.set_size(area.size)?;
             w.set_position(area.position)?;
+            w.on_window_event({
+                let app = app.handle().clone();
+                move |e| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                        api.prevent_close();
+                        tray::visibility(app.clone(), false);
+                    }
+                    if matches!(e, tauri::WindowEvent::Destroyed) {
+                        app.exit(0)
+                    }
+                }
+            });
             w.show()?;
             std::thread::spawn(move || {
                 let mut ignored = false;
@@ -268,4 +318,49 @@ async fn airi_asset(core: bool) -> ResultS<Response> {
     let mut buf = vec![0; a["size"].as_u64().unwrap_or(0).min(8000000) as usize];
     f.read_exact(&mut buf).map_err(err)?;
     Ok(Response::new(buf))
+}
+fn zira(text: &str) -> ResultS<Response> {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const SCRIPT: &str = r#"
+ $ErrorActionPreference='Stop'
+ Add-Type -AssemblyName System.Speech
+ $s=New-Object System.Speech.Synthesis.SpeechSynthesizer
+ $s.SelectVoice('Microsoft Zira Desktop')
+ $m=New-Object System.IO.MemoryStream
+ $s.SetOutputToWaveStream($m)
+ $s.Speak([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())))
+ $s.SetOutputToNull()
+ $s.Dispose()
+ $m.WriteTo([Console]::OpenStandardOutput())
+ "#;
+    let exe = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing Windows directory")?)
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let mut child = Command::new(exe)
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(err)?;
+    let input = base64::engine::general_purpose::STANDARD.encode(text);
+    writeln!(
+        child.stdin.take().ok_or("Voice input unavailable")?,
+        "{input}"
+    )
+    .map_err(err)?;
+    let out = child.wait_with_output().map_err(err)?;
+    if !out.status.success() || !out.stdout.starts_with(b"RIFF") || out.stdout.len() < 1000 {
+        return Err(
+            "Microsoft Zira Desktop could not generate speech. Select another voice in Settings."
+                .into(),
+        );
+    }
+    Ok(Response::new(out.stdout))
+}
+#[test]
+fn zira_synthesizes_wav() {
+    zira("Hello there! Can you hear me?").expect("Zira WAV output");
 }

@@ -12,13 +12,13 @@ function wav(blocks,rate){
  return btoa(raw)
 }
 export function voice({status,level,mouth,heard,error,disconnected}){
- let ctx,stream,node,blocked=false,pending=false,epoch=0,play=0,out,delay=0
+ let testStream,ctx,stream,node,blocked=false,pending=false,epoch=0,play=0,delay=0
  let chunks=[],active=0,quiet=0,noise=.001
  function reset(){chunks=[];quiet=active=0}
  function ready(){status(stream?'Listening':'Ready')}
  async function context(){ctx??=new AudioContext();await ctx.resume()}
  function stop(){
-  epoch++;node?.disconnect();node=null;stream?.getTracks().forEach(t=>t.stop());stream=null;reset();pending=false;level(0);if(!blocked)ready()
+  testStream?.getTracks().forEach(t=>t.stop());testStream=null;epoch++;node?.disconnect();node=null;stream?.getTracks().forEach(t=>t.stop());stream=null;reset();pending=false;level(0);if(!blocked)ready()
  }
  async function start(id){
   stop();await context()
@@ -49,44 +49,90 @@ export function voice({status,level,mouth,heard,error,disconnected}){
    finally{if(token===epoch){pending=false;if(!blocked)ready()}}
   }
  }
- let abortSpeech;window.speechSynthesis?.getVoices();function cancel(){play++;abortSpeech?.();window.speechSynthesis?.cancel();out?.stop();out=null;mouth(0)}
- async function say(text,voice){
-  cancel();const token=play;const abort=new Promise(resolve=>abortSpeech=resolve);await context();if(token!==play)return
-  if(voice==='@windows'){
-   const synth=window.speechSynthesis
-   if(!synth)throw Error('Windows speech is unavailable. Choose F5-TTS.')
-   const line=new SpeechSynthesisUtterance(text)
-   const voices=synth.getVoices().filter(v=>v.localService)
-   line.voice=voices.find(v=>v.lang.startsWith('en')&&v.name.includes('Zira'))||voices.find(v=>v.lang.startsWith('en'))||voices[0]||null
-   if(!line.voice)throw Error('No local Windows voices found. Choose F5-TTS.')
-   status('Speaking')
-   const anim=setInterval(()=>mouth(.4+.32*Math.sin(performance.now()/64)),50)
-   try{await Promise.race([abort,new Promise((resolve,reject)=>{
-     line.onend=resolve;line.onerror=e=>token===play?reject(Error(e.error)):resolve()
-     synth.speak(line)
-   })])}finally{clearInterval(anim);mouth(0)}
-   return
-  }
-
-  const parts=text.replace(/[*_#`]/g,'').match(/[^.!?\n]+[.!?]*|[.!?]+/g)||[text]
-  const groups=[]
-  for(let p of parts){if(groups.length&&groups.at(-1).length+p.length<155)groups[groups.length-1]+=p;else groups.push(p)}
-  const load=p=>call('speech',{text:p.trim(),voice:voice||'default'}).then(b=>ctx.decodeAudioData(b)).catch(e=>({error:e}))
-  status('Preparing voice')
-  let next=load(groups[0])
-  for(let i=0;i<groups.length;i++){
-   let buf=await Promise.race([next,abort]);if(token!==play)return
-   if(buf.error)throw Error('F5-TTS • '+buf.error)
-   if(i+1<groups.length)next=load(groups[i+1])
-   status('Speaking')
-   const source=ctx.createBufferSource(),meter=ctx.createAnalyser()
-   out=source;source.buffer=buf;meter.fftSize=1024;source.connect(meter);meter.connect(ctx.destination)
-   const a=new Float32Array(1024)
-   const timer=setInterval(()=>{meter.getFloatTimeDomainData(a);mouth(Math.min(1,Math.sqrt(a.reduce((s,x)=>s+x*x,0)/1024)*9))},32)
-   await new Promise(resolve=>{source.onended=resolve;source.start()})
-   clearInterval(timer);mouth(0);if(token!==play)return;out=null
-  }
+ let finish,serial=Promise.resolve()
+ function cancel(){
+  play++; finish?.();finish=null;mouth(0)
+  serial=serial.then(()=>call('silence')).catch(()=>{})
  }
- return {start,stop,say,cancel,busy(b){blocked=b;reset();level(0);if(!b){delay=performance.now()+450;ready()}else status('Thinking')}}
+ async function say(text,voice){
+  cancel()
+  const token=play
+  const aborted=new Promise(resolve=>finish=resolve)
+  const plain=text.replace(/```[\s\S]*?```/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_#`]/g,'').replace(/\s+/g,' ').trim()
+  if(!plain)return
+  const local=voice.startsWith('@')
+  const label=voice==='@windows'?'Zira':local?'Piper':'F5-TTS'
+  const sections=[]
+  for(const part of plain.match(/[^.!?]+[.!?]*|[.!?]+/g)||[plain]){
+   if(sections.length&&sections.at(-1).length+part.length<(local?1250:230))sections[sections.length-1]+=part
+   else sections.push(part)
+  }
+  status('Preparing voice')
+  // Offline resampling, peak limiting and lip analysis happen before the device starts.
+  async function prepare(part){
+   try{
+    const bytes=await call('speech',{text:part.trim(),voice})
+    if(play!==token)return
+    const decoded=await new OfflineAudioContext(1,1,48000).decodeAudioData(bytes)
+    const data=decoded.getChannelData(0),pcm=new Int16Array(data.length+12000)
+    const levels=new Float32Array(Math.ceil(data.length/1440))
+    let peak=.85
+    for(let i=0;i<data.length;i++)peak=Math.max(peak,Math.abs(data[i]))
+    const gain=.82/peak
+    for(let i=0;i<data.length;i++){
+     const x=data[i]*gain*Math.min(1,i/250,(data.length-i)/250)
+     pcm[i]=x*32767;levels[Math.floor(i/1440)]+=x*x/1440
+    }
+    return {pcm,levels}
+   }catch(e){return {error:e}}
+  }
+  let next=prepare(sections[0])
+  for(let i=0;i<sections.length;i++){
+   const clip=await Promise.race([next,aborted])
+   if(token!==play)return
+   if(clip.error)throw Error(label+' • '+clip.error)
+   serial=serial.then(()=>token===play?call('play_pcm',new Uint8Array(clip.pcm.buffer)):undefined)
+   try{await serial}catch(e){serial=Promise.resolve();throw e}
+   if(token!==play)return
+   status('Speaking')
+   if(i+1<sections.length)next=prepare(sections[i+1])
+   const start=performance.now()
+   const meter=setInterval(()=>{
+    const k=Math.floor((performance.now()-start)/30)
+    mouth(Math.min(1,Math.sqrt(clip.levels[k]||0)*9))
+   },30)
+   let timer
+   await Promise.race([aborted,new Promise(resolve=>timer=setTimeout(resolve,clip.pcm.length/48+100))])
+   clearTimeout(timer);clearInterval(meter)
+   if(token!==play)return
+   mouth(0)
+  }
+  finish=null
+ }
+ async function sample(id){
+  if(stream||blocked)throw Error('Stop hands-free mode and playback before testing.')
+  const mic=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id&&id!=='default'?{exact:id}:undefined,echoCancellation:true,noiseSuppression:true}})
+  let proc,source
+  testStream=mic
+  const blocks=[]
+  try{
+   await context()
+   source=ctx.createMediaStreamSource(mic)
+   proc=ctx.createScriptProcessor(2048,1,1)
+   source.connect(proc);proc.connect(ctx.destination)
+   proc.onaudioprocess=e=>{
+    const a=e.inputBuffer.getChannelData(0).slice()
+    level(Math.min(1,Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length)*16));blocks.push(a)
+   }
+   status('Speak now · 4 seconds')
+   await new Promise(r=>setTimeout(r,4000))
+  }finally{proc?.disconnect();source?.disconnect();mic.getTracks().forEach(t=>t.stop());level(0);ready()}
+  if(!testStream)throw Error('Microphone test cancelled')
+  testStream=null
+  if(!blocks.length)throw Error('No microphone signal. Check Windows input settings.')
+  const transcript=await call('listen',{bytes:wav(blocks,ctx.sampleRate)})
+  if(!transcript.trim())throw Error('No words detected. Check the microphone and try again.')
+  return transcript
+ }
+ return {start,stop,sample,say,cancel,busy(b){blocked=b;reset();level(0);if(!b){delay=performance.now()+450;ready()}else status('Thinking')}}
 }
-

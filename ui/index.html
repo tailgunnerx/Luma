@@ -13,8 +13,9 @@
       <strong><span id="logo"></span>Luma</strong>
       <nav id="tools"></nav>
     </header>
-    <div id="stage"></div>
-    <section id="empty" hidden><h2>Meet your first companion</h2><p>Choose a VRM character to get started.</p><button class="primary" id="add">Import VRM</button></section>
+    <div id="stage"><div class="orbit" aria-hidden="true"><i></i><i></i><i></i></div></div>
+    <section id="transcript" hidden></section>
+    <section id="empty" hidden><h2>Meet your first companion</h2><p>Choose a VRM character to get started.</p><button class="primary" id="add">Browse for a VRM file</button></section>
     <footer>
       <div id="info"><button id="history" title="Conversation"></button><span id="state" role="status">Ready</span><button id="audio"></button></div>
       <form id="dock">
@@ -24,10 +25,11 @@
       </form>
       <article id="bubble" hidden><button id="dismiss"></button><div id="reply"></div></article>
     </footer>
+    <button id="frameGrip" class="sizeGrip"></button>
   </main>
-  <aside id="drawer" class="zone" hidden><header><h2></h2><button id="back"></button></header><section id="content"></section></aside>
+  <aside id="drawer" class="zone" hidden><header><h2></h2><button id="back"></button></header><section id="content" tabindex="0" aria-label="Panel contents"></section><button id="drawerGrip" class="sizeGrip"></button></aside>
   <div id="alert" class="zone" hidden role="alert"><span></span><button id="clear"></button></div>
-  <input type="file" hidden id="file" accept=".vrm">
+
   <script type="module" src="./main.js"></script>
 </body>
 </html>
